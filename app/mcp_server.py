@@ -28,6 +28,17 @@ server = MCPServer(
 server.tool()(tools.search_glossary)
 
 # TODO(宿題・基礎): get_lecture_summary も公開しよう
+@server.tool()
+def make_quiz(lecture: int) -> str:
+    """指定した回（1始まりの整数）のクイズを作るための材料を返す。
+
+    「第3回のクイズを作って」のように、クイズや確認問題を頼まれたときに使う。
+    """
+    path = tools.DATA_DIR / "lectures" / f"{lecture:02d}.md"
+    if not path.exists():
+        available = sorted(p.stem for p in (tools.DATA_DIR / "lectures").glob("*.md"))
+        return f"第{lecture}回の講義の要点はありません。使える回: {', '.join(available)}。この中から選ぶよう、利用者に聞いてください。"
+    return "次の要点から確認問題を3問作ってください。\n\n" + path.read_text(encoding="utf-8")
 
 
 def main() -> None:
