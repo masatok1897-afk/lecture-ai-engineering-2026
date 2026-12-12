@@ -34,8 +34,12 @@ EXPERIMENT = "lec08-gate"
 
 # 回答の中の出典「第N回・PDF p.N」。N（回）を取り出す
 CITATION = re.compile(r"第\s*(\d+)\s*回\s*[・･、,]?\s*PDF\s*p\.?\s*\d+")
-CHECK_NAMES = {"citation": "出典", "searched": "検索", "no_search_error": "検索エラーなし", "expected_lecture": "根拠の回"}
-
+# 1つのページの書き方。「p.51」、または範囲の「p.51-52」
+PAGE = r"p\.?\s*\d+(?:\s*[-–—〜～~]\s*(?:p\.?\s*)?\d+)?"
+# 「第2回・PDF p.51, p.52」のように、1つの回に続くページのひとかたまり。回とページの部分を取り出す
+CITATION_BLOCK = re.compile(rf"第\s*(\d+)\s*回\s*[・･、,]?\s*PDF\s*({PAGE}(?:\s*[,、，]\s*{PAGE})*)")
+CHECK_NAMES = {"citation": "出典", "searched": "検索", "no_search_error": "検索エラーなし", "expected_lecture": "根拠の回",
+               "cited_pages_retrieved": "出典のページ"}
 # 答えを決めるもの（モデル・指示・参照データ・行動・物差し）と、run に記録する項目の対応
 CATEGORIES = {
     "モデル": ["model"],
@@ -150,6 +154,19 @@ def stage0(current: dict, baseline: dict | None) -> bool:
 
 
 # ---------------------------------------------------------------- 段階1
+def extract_cited_pages(answer: str) -> set[tuple[int, int]]:
+    """回答に書かれた出典から、(回, ページ) を全部取り出す。
+
+    例: "第2回・PDF p.51, p.52" → {(2, 51), (2, 52)}
+    範囲 "p.51-52" は、両端の 51 と 52 を取り出す。
+    """
+    pages = set()
+    for lecture, page_text in CITATION_BLOCK.findall(answer):
+        for number in re.findall(r"\d+", page_text):
+            pages.add((int(lecture), int(number)))
+    return pages
+
+
 def check_answer(answer: str, called: list[str], search_errors: list[str], expect_lecture: int,
                  retrieved: set[tuple[int, int]]) -> dict:
     """ルールで判定する。どれも LLM を呼ばずに決まる。
@@ -157,12 +174,14 @@ def check_answer(answer: str, called: list[str], search_errors: list[str], expec
     retrieved は、検索で取得したページの (回, ページ) の集まり。例: {(2, 51), (2, 52)}
     """
     cited = {int(n) for n in CITATION.findall(answer)}
-    # TODO(第8回 宿題・実装): 回答に書いたページが retrieved に含まれるかを確かめるルールを足そう
+    cited_pages = extract_cited_pages(answer)
     return {
         "citation": bool(cited),
         "searched": "search_materials" in called,
         "no_search_error": not search_errors,
         "expected_lecture": expect_lecture in cited,
+        # 出典のページが1つもなければ不合格。あれば、全部が検索で取得したページに含まれていれば合格
+        "cited_pages_retrieved": bool(cited_pages) and cited_pages.issubset(retrieved),
     }
 
 
